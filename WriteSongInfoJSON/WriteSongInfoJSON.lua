@@ -15,6 +15,12 @@
 -- CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 local t = {}
+t.ModuleInfo = {
+    Name = "Write Song Info JSON",
+    Description = "Writes current song and chart information to Save/SongInfo.json for browser sources in OBS.",
+    Author = "Vincent Nguyen",
+    Version = "1.0.0"
+}
 
 t["ScreenGameplay"] = Def.Actor {
     ModuleCommand = function(self)

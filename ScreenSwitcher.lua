@@ -15,6 +15,12 @@
 -- CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 local t = {}
+t.ModuleInfo = {
+    Name = "Screen Switcher",
+    Description = "Writes the current screen name to a file for scene switching in OBS.",
+    Author = "Vincent Nguyen",
+    Version = "1.0.0"
+}
 
 local function getScreenNameWriteActor(screenName)
     return Def.Actor {

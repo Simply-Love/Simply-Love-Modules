@@ -1,4 +1,10 @@
 local t = {}
+t.ModuleInfo = {
+    Name = "BPM Change Indicator",
+    Description = "Shows the current BPM during gameplay, including changes in the song's timing.",
+    Author = "sukibaby",
+    Version = "1.0.0"
+}
 
 local function round(x)
     return math.floor(x + 0.5)
