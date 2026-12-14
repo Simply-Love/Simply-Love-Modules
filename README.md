@@ -44,6 +44,8 @@ The initially set any module that didn't specify otherwise to `1.0.0`.
 
 Below are the modules currently found in this repository. You can `Right Click + Save As` to save them to your `Modules` folder.
 
+- [Arrow Cloud](ArrowCloud/README.md)* - ArrowCloud is an alternative score tracking service providing score submissions, QR login, & leaderboards
+
 - [BPM Change Indicator](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/bpm_change_indicator.lua) - Displays the current BPM during gameplay, including changes in the song's timing.
 - [ITL Ranking Sort](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/ITLRankingSort.lua) - Creates ITL Online playlists sorted by locally recorded ranking points.
 - [Pacemaker Color](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/PacemakerColor.lua) - Colors the pacemaker to distinguish whether you are ahead or behind. Requires Simply Love 5.9.0 or newer.
