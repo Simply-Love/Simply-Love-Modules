@@ -41,8 +41,6 @@ image dialog.
   submission or hide unrelated profile information. The setting is stored in
   `Save/ArrowCloudModule.ini`.
 
-GrooveStats/ITL/SRPG widgets remain controlled by the theme.
-
 Result images are cached under `Save/ArrowCloud/Results/`, reusing per-player
 filenames.
 

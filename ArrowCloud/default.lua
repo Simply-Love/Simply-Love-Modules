@@ -138,8 +138,7 @@ end
 
 module.ScreenGameplay = Def.Actor{ ModuleCommand=InstallUI }
 
--- Add the UI beside the existing login entry using Simply Love's sort-menu
--- extension tables, rather than replacing its menu or input handler.
+-- Group the actions using Simply Love's sort-menu extension tables.
 local login = module.ScreenSelectMusic
 local installLogin = login.InstallSortMenuHookCommand
 login.InstallSortMenuHookCommand = function(self)
@@ -147,6 +146,14 @@ login.InstallSortMenuHookCommand = function(self)
 	local screen = SCREENMAN:GetTopScreen()
 	local menu = context.GetActor(context.GetActor(screen, "Overlay"), "SortMenu")
 	if not menu or not menu.wheel_options then return end
+	-- The submission module registers the login callback and a standalone row.
+	-- Keep its callback; the category below supplies the row.
+	for i=#menu.wheel_options,1,-1 do
+		local option = menu.wheel_options[i]
+		if option[1][1] == "ArrowCloud" and option[1][2] == "Login / Re-link" then
+			table.remove(menu.wheel_options, i)
+		end
+	end
 	menu.custom_functions["Arrow Cloud Leaderboards"] = function()
 		screen:GetChild("Overlay"):playcommand("DirectInputToEngine")
 		local ui = context.GetActor(screen, "ArrowCloudUI")
@@ -160,8 +167,14 @@ login.InstallSortMenuHookCommand = function(self)
 	end
 	if not menu.arrowCloudUIInstalled then
 		menu.arrowCloudUIInstalled = true
-		menu.wheel_options[#menu.wheel_options+1] = {{"Arrow Cloud", "Arrow Cloud Leaderboards"}, function() return GAMESTATE:GetCurrentSong() ~= nil end}
-		menu.wheel_options[#menu.wheel_options+1] = {{"Arrow Cloud", "Toggle GrooveStats"}}
+		menu.wheel_options[#menu.wheel_options+1] = {
+			{"", "CategoryArrowCloud"},
+			{
+				{{"ArrowCloud", "Login / Re-link"}, submission.EligibleLogin},
+				{{"ArrowCloud", "Arrow Cloud Leaderboards"}, function() return GAMESTATE:GetCurrentSong() ~= nil end},
+				{{"ArrowCloud", "Toggle GrooveStats"}}
+			}
+		}
 	end
 end
 
