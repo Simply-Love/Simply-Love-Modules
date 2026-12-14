@@ -7,6 +7,9 @@ local count = compact and 7 or 15
 local width = compact and 162 or (GAMESTATE:GetNumSidesJoined() == 1 and 330 or 250)
 local rowHeight = compact and 12 or 20
 local height = count*rowHeight+24
+local headerZoom = compact and 0.6 or 0.8
+local typeWidth = compact and 42 or 70
+local titleWidth = width-22-typeWidth-12
 local rows = {}
 local boards, index, message = {}, 1, "Loading..."
 
@@ -96,12 +99,18 @@ local af = Def.ActorFrame{
 		InitCommand=function(self) self:xy(-width/2+10, -height/2+9):zoomto(14, 14) end
 	},
 	Def.BitmapText{
-		Font="Common Bold", Text="Arrow Cloud",
-		InitCommand=function(self) self:xy(-width/2+22, -height/2+9):halign(0):zoom(compact and 0.45 or 0.65) end
+		Font="Common Normal", Text="Arrow Cloud",
+		InitCommand=function(self)
+			self:xy(-width/2+22, -height/2+9):halign(0):zoom(headerZoom)
+				:maxwidth(titleWidth/headerZoom):maxheight(14/headerZoom)
+		end
 	},
 	Def.BitmapText{
-		Name="Type", Font="Common Bold",
-		InitCommand=function(self) self:xy(width/2-5, -height/2+9):halign(1):zoom(compact and 0.45 or 0.65) end
+		Name="Type", Font="Common Normal",
+		InitCommand=function(self)
+			self:xy(width/2-5, -height/2+9):halign(1):zoom(headerZoom)
+				:maxwidth(typeWidth/headerZoom):maxheight(14/headerZoom)
+		end
 	}
 }
 

@@ -104,8 +104,8 @@ local leaderboard = Def.ActorFrame{
 	InitCommand=function(self) self:visible(false) end,
 	Def.Quad{ InitCommand=function(self) self:FullScreen():diffuse(0,0,0,0.875) end },
 	Def.BitmapText{
-		Font="Common Bold", Text="ARROW CLOUD LEADERBOARDS",
-		InitCommand=function(self) self:xy(_screen.cx, 38):zoom(0.7) end
+		Font="Common Normal", Text="ARROW CLOUD LEADERBOARDS",
+		InitCommand=function(self) self:xy(_screen.cx, 38):zoom(0.9):maxwidth((_screen.w-32)/0.9):maxheight(30/0.9) end
 	},
 	Def.BitmapText{
 		Font="Common Normal", Text="Left / Right: ITG, EX, HardEX     Start / Select / Back: Close",
