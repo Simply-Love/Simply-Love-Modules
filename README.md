@@ -44,15 +44,15 @@ The initially set any module that didn't specify otherwise to `1.0.0`.
 
 Below are the modules currently found in this repository. You can `Right Click + Save As` to save them to your `Modules` folder.
 
-- [Arrow Cloud](ArrowCloud/README.md)* - ArrowCloud is an alternative score tracking service providing score submissions, QR login, & leaderboards
-
 - [BPM Change Indicator](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/bpm_change_indicator.lua) - Displays the current BPM during gameplay, including changes in the song's timing.
 - [ITL Ranking Sort](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/ITLRankingSort.lua) - Creates ITL Online playlists sorted by locally recorded ranking points.
 - [Pacemaker Color](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/PacemakerColor.lua) - Colors the pacemaker to distinguish whether you are ahead or behind. Requires Simply Love 5.9.0 or newer.
 - [Screen Switcher](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/ScreenSwitcher.lua) - Writes the current screen name to a file for scene switching in OBS.
+- [SRPG Super Playlist Module 3000](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/SRPG_-_Super_Playlist_Module_3000.lua)* - Generates combined Stamina RPG playlists and adds alphabetical, BPM, difficulty, and duration sorts to the song-selection sort menu. Configure the pack prefix and playlist filenames at the top of the file.
 - [Twitch Chat](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/TwitchChat.lua)* - Displays Twitch chat within the game. Configure the channel in the file and allow `irc-ws.chat.twitch.tv` in ITGmania's Network Permissions or `HttpAllowHosts` preference.
 - [Write Song Info](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/WriteSongInfo.lua) - Writes information about the current song to `Save/SongInfo.txt` for display in OBS.
 - [Write Song Info JSON](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/WriteSongInfoJSON/WriteSongInfoJSON.lua) - Writes song and chart information to `Save/SongInfo.json`. See the [setup instructions and example OBS browser source](WriteSongInfoJSON/README.md).
+- [Arrow Cloud](ArrowCloud/README.md)* - ArrowCloud is an alternative score tracking service providing score submissions, QR login, & leaderboards
 
 \* [ITGmania](https://www.itgmania.com) Exclusive
 
