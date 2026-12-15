@@ -54,6 +54,8 @@ restrict which hosts the module can contact.
 For single-file modules, use `Right Click + Save As` on the links below to save them
 to your `Modules` folder. For folder modules, follow their setup instructions.
 
+- [Unsupported Module Shop](UnsupportedModuleShop.lua)* - Adds unvetted modules from the `unsupported` branch to the module browser. These modules are unsupported; install them at your own risk.
+
 - [BPM Change Indicator](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/BPMChangeIndicator.lua) - Displays the current BPM during gameplay, including changes in the song's timing.
 - [ITL Ranking Sort](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/ITLRankingSort.lua) - Creates ITL Online playlists sorted by locally recorded ranking points.
 - [Pacemaker Color](https://raw.githubusercontent.com/CrashCringle12/Simply-Love-Modules/main/PacemakerColor.lua) - Colors the pacemaker to distinguish whether you are ahead or behind. Requires Simply Love 5.9.0 or newer.
