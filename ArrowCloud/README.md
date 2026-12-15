@@ -18,34 +18,22 @@ Join with a persistent profile. In the song-selection sort menu, choose
 **ArrowCloud → Login / Re-link**, scan the QR code, and follow the login flow.
 API keys can also be configured in each profile's `ArrowCloud.ini`.
 
-Eligible ITG scores are submitted on evaluation. Failed submissions are stored
-in the profile's `ArrowCloudPending.jsonl` and retried on evaluation, with the
-limit of 50 pending scores per player. Both single-song and course results
-are supported.
+Eligible scores are submitted on evaluation. Offline scores are saved and retried
+later. Press F5 to retry a failed submission.
 
-Result images appear after submission. Start, Select, or Back closes the
-dialogs; Left/Right pages through each player's images. Themes can provide
-evaluation input-priority hooks to prevent panes from moving behind an open
-image dialog.
+Event results and pack leaderboard images appear after submission.
+Left/Right changes pages; Start, Select, or Back closes the dialogs.
+**ArrowCloud → Toggle Result Dialogs** turns these popups on or off.
 
 ## Leaderboards
 
-- Seven-row scoreboxes on song selection and in the gameplay Step Statistics
-  pane rotate through the ITG, EX, and HardEX boards returned by Arrow Cloud.
-  They respect the player's **Display Scorebox** option.
-- **Arrow Cloud → Arrow Cloud Leaderboards** in the sort menu opens the full
-  fifteen-row view. Left/Right changes boards independently for each player.
-  Start, Select, Back, or Escape closes it.
-- **Arrow Cloud → Toggle GrooveStats** includes or excludes the theme's
-  gameplay scorebox from the rotation. This does not disable GrooveStats score
-  submission or hide unrelated profile information. The setting is stored in
-  `Save/ArrowCloudModule.ini`.
+Choose **ArrowCloud → Leaderboards** in the sort menu to view leaderboards.
+Left/Right changes boards; Start, Select, Back, or Escape closes the view.
 
-Result images are cached under `Save/ArrowCloud/Results/`, reusing per-player
-filenames.
+**ArrowCloud → Toggle GrooveStats** shows or hides GrooveStats boards.
+ITL/SRPG boards remain available for their event packs.
 
 ## Attribution
 
 Arrow Cloud module and ArrowCloudTheme, Inspired and adapted from
 [Kuro's SimplyLove-DiscordLeaderboard](https://github.com/pogof/SimplyLove-DiscordLeaderboard).
-work.

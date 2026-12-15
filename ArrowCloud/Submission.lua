@@ -262,13 +262,26 @@ local function hasMethod(obj, name)
   return type(obj) == "table" and type(obj[name]) == "function"
 end
 
-local function findEvalCommon(top)
+local function findEvalCommon(top, command)
   if not hasMethod(top, "GetChild") then return nil end
   local overlay = top:GetChild("Overlay")
   if not hasMethod(overlay, "GetChild") then return nil end
   local evalCommon = overlay:GetChild("ScreenEval Common")
   if not hasMethod(evalCommon, "queuecommand") then return nil end
+  if not hasMethod(evalCommon, "GetCommand") or not evalCommon:GetCommand(command) then return nil end
   return evalCommon
+end
+
+local function setResultDialogInput(top, open)
+  local command = open and "DirectInputToModuleOverlay" or "DirectInputFromModuleOverlay"
+  local evalCommon = findEvalCommon(top, command)
+  if not evalCommon then
+    command = open and "DirectInputToACResultDialog" or "DirectInputFromACResultDialog"
+    evalCommon = findEvalCommon(top, command)
+  end
+  if evalCommon then
+    evalCommon:playcommand(command)
+  end
 end
 
 -- Utility functions
@@ -352,7 +365,7 @@ local function readApiKey(player)
   local apiKey
   local allowAutoplay = false
 
-  if not filePath then
+  if not profilePath or profilePath == "" then
     return { apiKey = nil, allowAutoplay = false }
   end
 
@@ -682,20 +695,33 @@ savePendingScore = function(player, data, hash)
 end
 
 -- HTTP communication
-local function sendScoreData(data, apiKey, hash, player, isSilent, onComplete)
+local submissionRetries = {}
+local function sendScoreData(data, apiKey, hash, player, isSilent, onComplete, retry)
+  if not retry then
+    retry = { screen=SCREENMAN:GetTopScreen(), attempts=0 }
+    submissionRetries[player] = retry
+    retry.Send = function() sendScoreData(data, apiKey, hash, player, isSilent, onComplete, retry) end
+  end
+  retry.canRetry = false
   local url = BASE_URL .. "/v1/chart/" .. hash .. "/play"
 
   local jsonBody = encodeJson(data)
 
-  NETWORK:HttpRequest {
+  retry.request = NETWORK:HttpRequest {
     url = url,
     method = "POST",
     body = jsonBody,
+    connectTimeout = 10,
+    transferTimeout = 15,
     headers = {
       ["Content-Type"] = "application/json",
       ["Authorization"] = "Bearer " .. apiKey
     },
     onResponse = function(response)
+      if submissionRetries[player] ~= retry or SCREENMAN:GetTopScreen() ~= retry.screen then
+        return
+      end
+      retry.request = nil
       local ok = false
       local status = nil
       local err = nil
@@ -714,9 +740,23 @@ local function sendScoreData(data, apiKey, hash, player, isSilent, onComplete)
           responseData = parseArrowCloudResponse(body)
         end
 
-        -- If submission failed due to being offline, save for retry
+        local timedOut = err == "Timeout" or status == 408 or status == 504
+        if not ok and timedOut and retry.attempts < 4 then
+          retry.deadline = GetTimeSinceStart() + 2^(retry.attempts+1)
+          retry.countdown = nil
+          return
+        end
+        retry.canRetry = not ok and (timedOut or status == 0 or (status and status >= 500)) and err ~= "Blocked"
+        if not ok then
+          local decodedOk, decoded = pcall(JsonDecode, body)
+          retry.message = decodedOk and type(decoded) == "table" and decoded.error or nil
+        end
+
+        -- Leave timeout retries in memory; persist offline scores only after they finish.
         if ENABLE_PENDING_SCORES and not ok and status == 0 then
           local saveResult = savePendingScore(player, data, hash)
+          -- A queued score is retried by the pending-score handler, not F5.
+          if saveResult == true then retry.canRetry = false end
           if saveResult == "full" then
             MESSAGEMAN:Broadcast("ArrowCloudPendingFull", { player = player and ToEnumShortString(player) or nil })
           end
@@ -748,6 +788,8 @@ local function sendScoreData(data, apiKey, hash, player, isSilent, onComplete)
           player = pn,
           status = status,
           error = err,
+          message = retry.message,
+          canRetry = retry.canRetry,
           responseData = responseData
         })
       end
@@ -758,6 +800,82 @@ local function sendScoreData(data, apiKey, hash, player, isSilent, onComplete)
       end
     end
   }
+end
+
+local function createRetryActor()
+  return Def.Actor{
+    ModuleCommand=function(self)
+      self:stoptweening()
+      self.screen = SCREENMAN:GetTopScreen()
+      if not self.input then
+        self.input = function(event)
+          if SCREENMAN:GetTopScreen() ~= self.screen or event.type ~= "InputEventType_FirstPress" or
+              not event.DeviceInput or event.DeviceInput.button ~= "DeviceButton_f5" then return false end
+          local parent = self:GetParent()
+          if parent.resultDialogVisible and (parent.resultDialogVisible.P1 or parent.resultDialogVisible.P2) then return false end
+          local retried = false
+          for player, retry in pairs(submissionRetries) do
+            if retry.screen == self.screen and retry.canRetry then
+              retry.attempts, retry.deadline = 0, nil
+              MESSAGEMAN:Broadcast("ArrowCloudSubmitResult", {player=ToEnumShortString(player), submitting=true})
+              retry.Send()
+              retried = true
+            end
+          end
+          return retried
+        end
+        self.screen:AddInputCallback(self.input)
+      end
+      self:queuecommand("RetryTick")
+    end,
+    RetryTickCommand=function(self)
+      if SCREENMAN:GetTopScreen() ~= self.screen then return end
+      local now = GetTimeSinceStart()
+      for player, retry in pairs(submissionRetries) do
+        if retry.screen == self.screen and retry.deadline then
+          local remaining = math.max(0, math.ceil(retry.deadline-now))
+          if remaining == 0 then
+            retry.deadline = nil
+            retry.attempts = retry.attempts+1
+            MESSAGEMAN:Broadcast("ArrowCloudSubmitResult", {player=ToEnumShortString(player), submitting=true})
+            retry.Send()
+          elseif retry.countdown ~= remaining then
+            retry.countdown = remaining
+            MESSAGEMAN:Broadcast("ArrowCloudSubmitResult", {player=ToEnumShortString(player), retrySeconds=remaining})
+          end
+        end
+      end
+      self:sleep(0.25):queuecommand("RetryTick")
+    end,
+    OffCommand=function(self)
+      self:stoptweening()
+      if self.input and self.screen then
+        -- ScreenChanged can arrive after the previous screen has been destroyed.
+        pcall(function() self.screen:RemoveInputCallback(self.input) end)
+      end
+      self.input = nil
+      for player, retry in pairs(submissionRetries) do
+        if retry.screen == self.screen then
+          submissionRetries[player] = nil
+          if retry.request then retry.request:Cancel() end
+        end
+      end
+      self.screen = nil
+    end
+  }
+end
+
+local function updateRetryStatus(self, params)
+  local label = self:GetChild(params.player == "P1" and "ACSubmitP1" or "ACSubmitP2")
+  local errorLabel = self:GetChild(params.player == "P1" and "ACErrorP1" or "ACErrorP2")
+  if params.submitting or params.retrySeconds then
+    self.waiting[params.player] = true
+    self.pendingResultResponses[params.player] = true
+    if label then label:settext(params.submitting and "Arrow Cloud: submitting…" or "Arrow Cloud: timed out") end
+    if errorLabel then errorLabel:settext(params.retrySeconds and ("Retrying in "..params.retrySeconds.."s") or "") end
+    return true
+  end
+  return false
 end
 
 -- Pull a file extension off a URL's path (ignoring any query string), defaulting to "png"
@@ -786,27 +904,59 @@ end
 local function downloadResultImages(urls, player, onComplete)
   local pn = player and ToEnumShortString(player) or "P1"
   local successfulPaths = {}
+  local imageError
+  local screen = SCREENMAN:GetTopScreen()
 
   local function attempt(index)
+    if SCREENMAN:GetTopScreen() ~= screen then return end
     local url = urls[index]
-    if not url then
-      onComplete(successfulPaths)
+    if index > math.min(#urls, 4) then
+      onComplete(successfulPaths, imageError)
+      return
+    end
+    if type(url) ~= "string" or #url > 2048 or not url:match("^https?://") then
+      attempt(index + 1)
       return
     end
 
     local filename = "ArrowCloud_" .. pn .. "_Result" .. index .. "." .. getUrlExtension(url)
     local localPath = "/Save/ArrowCloud/Results/" .. filename
 
-    NETWORK:HttpRequest {
+    local request
+    request = NETWORK:HttpRequest {
       url = url,
       downloadFile = filename,
+      connectTimeout = 6,
+      transferTimeout = 15,
+      onProgress = function(current, total)
+        if request and (SCREENMAN:GetTopScreen() ~= screen or current > 8*1024*1024 or total > 8*1024*1024) then
+          request:Cancel()
+        end
+      end,
       onResponse = function(response)
+        if SCREENMAN:GetTopScreen() ~= screen then return end
+        -- Streamed downloads leave cached directory sizes stale and downloadSize at zero.
+        -- Read at most one byte beyond the limit; Tell counts binary bytes, including NULs.
+        local size = 0
+        if type(response) == "table" and response.statusCode == 200 then
+          local file = RageFileUtil.CreateRageFile()
+          if file:Open("/Downloads/" .. filename, 1) then
+            file:ReadBytes(8*1024*1024+1)
+            size = file:Tell()
+            file:Close()
+          end
+          file:destroy()
+        end
         if type(response) == "table" and response.statusCode == 200 and
+            size > 0 and size <= 8*1024*1024 and
             FILEMAN:Copy("/Downloads/" .. filename, localPath) then
           table.insert(successfulPaths, localPath)
         else
+          local blocked = type(response) == "table" and response.error and ToEnumShortString(response.error) == "Blocked"
+          local host = url:match("^https?://([^/]+)")
+          imageError = blocked and ("Allow " .. host .. " in Network Permissions") or "Could not load ArrowCloud result image."
           debugPrint("ArrowCloud: failed to download result image " .. tostring(index) ..
-            " (status=" .. tostring(type(response) == "table" and response.statusCode or "?") .. ")")
+            " (status=" .. tostring(type(response) == "table" and response.statusCode or "?") .. "): " .. imageError)
         end
         attempt(index + 1)
       end
@@ -814,6 +964,44 @@ local function downloadResultImages(urls, player, onComplete)
   end
 
   attempt(1)
+end
+
+-- Event results share the result-image carousel and the evaluation leaderboard pane.
+local function eventPages(response)
+  local pages = {}
+  if type(response) ~= "table" or type(response.eventLeaderboards) ~= "table" then return pages end
+  for _, event in ipairs(response.eventLeaderboards) do
+    if type(event) == "table" then
+      local messages = {}
+      for _, message in ipairs(type(event.messages) == "table" and event.messages or {}) do
+        if type(message) == "string" and #messages < 8 then messages[#messages+1] = message end
+      end
+      local boards = type(event.leaderboards) == "table" and event.leaderboards or {}
+      if #boards == 0 and #messages > 0 then boards = {{}} end
+      for _, board in ipairs(boards) do
+        if type(board) == "table" and #pages < 8 then
+          pages[#pages+1] = {
+            Name=event.eventName or "Arrow Cloud", Type=board.type or "",
+            Messages=messages, Entries=type(board.entries) == "table" and board.entries or {}
+          }
+        end
+      end
+    end
+  end
+  return pages
+end
+
+local function resultPages(response, player, onComplete)
+  local images = type(response.resultImages) == "table" and response.resultImages or {}
+  if not SL.ArrowCloud.Module.ShowResultDialogs then
+    onComplete({})
+    return
+  end
+  downloadResultImages(images, player, function(paths, imageError)
+    -- Use ArrowCloud's artwork and page order. Structured results are a fallback.
+    local pages = #paths > 0 and paths or eventPages(response)
+    onComplete(pages, imageError)
+  end)
 end
 
 -- Retry pending scores from previous sessions.
@@ -929,12 +1117,11 @@ local function getNPSData(player)
   local song = GAMESTATE:GetCurrentSong()
   if not steps or not song then return {} end
 
-  -- Ensure Streams data populated (wrapped to avoid hard crash if parser fails)
-  pcall(ParseChartInfo, steps, pn)
-
-  local peak = SL[pn] and SL[pn].Streams and SL[pn].Streams.PeakNPS or nil
-  local perMeasure = SL[pn] and SL[pn].Streams and SL[pn].Streams.NPSperMeasure or nil
-  if not (peak and perMeasure and #perMeasure > 1) then return {} end
+  -- Current SL keeps chart analysis in Steps rather than SL.Streams.
+  local streams = SL[pn] and SL[pn].Streams or {}
+  local peak = type(steps.GetPeakNps) == "function" and steps:GetPeakNps(player) or streams.PeakNPS
+  local perMeasure = type(steps.GetNpsPerMeasure) == "function" and steps:GetNpsPerMeasure(player) or streams.NPSperMeasure
+  if not (peak and perMeasure and #perMeasure > 0) then return {} end
 
   local timingData = steps:GetTimingData()
   local firstSecond = math.min(timingData:GetElapsedTimeFromBeat(0), 0)
@@ -1363,7 +1550,7 @@ end
 -- (DirectInputToACResultDialogCommand): either player's Back/Start/Select closes both dialogs
 -- together, while MenuLeft/MenuRight paging stays scoped to the pressing player's own dialog.
 
-local RESULT_DIALOG_SIDE_OFFSET = 200
+local RESULT_DIALOG_SIDE_OFFSET = math.min(200, _screen.w/4)
 
 -- Manual size tweak applied on top of the fit-to-bounds scale below, to compensate for the
 -- theme's virtual-to-display scaling making result images render larger than intended.
@@ -1419,8 +1606,16 @@ local function createACResultImageDialogActor(name, player)
 
     local image = box:GetChild("Image")
     local path = self.images[self.imageIndex]
+    local eventPage = box:GetChild("EventPage")
+    image:visible(type(path) == "string")
+    eventPage:visible(type(path) == "table")
     local w, h = 0, 0
-    if image and path and FILEMAN:DoesFileExist(path) then
+    if type(path) == "table" then
+      eventPage:playcommand("SetPage", {Page=path})
+      local scale = math.min(1, (_screen.w/2-24)/320)
+      eventPage:zoom(scale)
+      w, h = 320*scale, 340*scale
+    elseif image and path and FILEMAN:DoesFileExist(path) then
       image:zoom(1)
       -- The same /Downloads/ path is reused across submissions (see downloadResultImages), and
       -- the engine's texture manager caches by texture ID, not file contents. Simply
@@ -1599,7 +1794,9 @@ local function createACResultImageDialogActor(name, player)
         InitCommand = function(self) self:halign(1):valign(0.5):zoomto(2, 0):diffuse(1, 1, 1, 1) end
       },
 
-      -- "n / total" page counter, only shown when there's more than one image
+      LoadActor("/" .. THEME:GetCurrentThemeDirectory():gsub("^/+", "") .. "Modules/ArrowCloud/EventPage.lua"),
+
+      -- "n / total" page counter, only shown when there's more than one page
       LoadFont("Common" .. " Normal") .. {
         Name = "Counter",
         InitCommand = function(self)
@@ -1682,7 +1879,9 @@ local function tryShowResultDialogs(self, force)
   -- Nothing new to do: nobody has images, or whoever does has already been handled.
   -- Per-player (not a single one-shot flag) so a force-timeout rescuing one player's dialog
   -- can't permanently block the other's later, genuinely-successful response from showing.
-  if (not p1Has or p1Handled) and (not p2Has or p2Handled) then return end
+  if (not p1Has or p1Handled) and (not p2Has or p2Handled) then
+    return
+  end
 
   -- Once this call resolves, will both players simultaneously have a dialog on screen? A
   -- player only counts if they're about to be freshly shown, or are still currently visible
@@ -1926,6 +2125,7 @@ moduleRegistration["ScreenEvaluationStage"] = Def.ActorFrame {
   ArrowCloudSubmitResultMessageCommand = function(self, params)
     if not params or not params.player then return end
     if not self.armed then return end
+    if updateRetryStatus(self, params) then return end
     local pn = params.player
 
     local label = self:GetChild(pn == "P1" and "ACSubmitP1" or "ACSubmitP2")
@@ -1935,8 +2135,11 @@ moduleRegistration["ScreenEvaluationStage"] = Def.ActorFrame {
     if not label then return end
     if self.waiting[pn] then
       label:settext(params.ok and "✔ Arrow Cloud" or "❌ Arrow Cloud")
+      if errLabel then errLabel:settext("") end
 
-      if not params.ok and params.status == 401 then
+      if not params.ok and params.canRetry then
+        errLabel:settext("Submission failed. Press F5 to retry.")
+      elseif not params.ok and params.status == 401 then
         errLabel:settext("Status: 401. Check your API key.")
       elseif not params.ok and params.status == 0 then
         errLabel:settext("You are offline.")
@@ -1964,9 +2167,10 @@ moduleRegistration["ScreenEvaluationStage"] = Def.ActorFrame {
     -- wait until every submitting player's response has come in (see tryShowResultDialogs)
     -- so the final single-vs-both layout is known before anything is shown, and no dialog
     -- ever has to visibly move after first appearing.
-    if params.responseData and params.responseData.resultImages and #params.responseData.resultImages > 0 then
+    if type(params.responseData) == "table" then
       local player = (pn == "P1") and PLAYER_1 or PLAYER_2
-      downloadResultImages(params.responseData.resultImages, player, function(paths)
+      resultPages(params.responseData, player, function(paths, imageError)
+        if imageError and errLabel then errLabel:settext(imageError) end
         self.pendingResultImages[pn] = paths
         self.pendingResultResponses[pn] = nil
         tryShowResultDialogs(self)
@@ -2007,10 +2211,7 @@ moduleRegistration["ScreenEvaluationStage"] = Def.ActorFrame {
     -- handling from reacting while we're up, so MenuLeft/MenuRight can't silently cycle the
     -- panes behind our dialog. Everything below (redirection + our own callback) works
     -- correctly with or without this.
-    local evalCommon = findEvalCommon(top)
-    if evalCommon then
-      evalCommon:queuecommand("DirectInputToACResultDialog")
-    end
+    setResultDialogInput(top, true)
 
     for player in ivalues(PlayerNumber) do
       SCREENMAN:set_input_redirected(player, true)
@@ -2096,10 +2297,7 @@ moduleRegistration["ScreenEvaluationStage"] = Def.ActorFrame {
 
     -- Restore the opportunistic theme-specific enhancement's state too, if present (see
     -- DirectInputToACResultDialogCommand above).
-    local evalCommon = findEvalCommon(top)
-    if evalCommon then
-      evalCommon:queuecommand("DirectInputFromACResultDialog")
-    end
+    setResultDialogInput(top, false)
   end,
 
   -- Clean up dialog state when leaving the screen
@@ -2384,6 +2582,7 @@ moduleRegistration["ScreenEvaluationNonstop"] = Def.ActorFrame {
   ArrowCloudSubmitResultMessageCommand = function(self, params)
     if not params or not params.player then return end
     if not self.armed then return end
+    if updateRetryStatus(self, params) then return end
     local pn = params.player
     local label = self:GetChild(pn == "P1" and "ACSubmitP1" or "ACSubmitP2")
     local errLabel = self:GetChild(pn == "P1" and "ACErrorP1" or "ACErrorP2")
@@ -2391,8 +2590,11 @@ moduleRegistration["ScreenEvaluationNonstop"] = Def.ActorFrame {
     if not label then return end
     if self.waiting[pn] then
       label:settext(params.ok and "✔ Arrow Cloud" or "❌ Arrow Cloud")
+      if errLabel then errLabel:settext("") end
 
-      if not params.ok and params.status == 401 then
+      if not params.ok and params.canRetry then
+        if errLabel then errLabel:settext("Submission failed. Press F5 to retry.") end
+      elseif not params.ok and params.status == 401 then
         if errLabel then errLabel:settext("Status: 401. Check your API key.") end
       elseif not params.ok and params.status == 0 then
         if errLabel then errLabel:settext("You are offline.") end
@@ -2418,9 +2620,10 @@ moduleRegistration["ScreenEvaluationNonstop"] = Def.ActorFrame {
     -- wait until every submitting player's response has come in (see tryShowResultDialogs)
     -- so the final single-vs-both layout is known before anything is shown, and no dialog
     -- ever has to visibly move after first appearing.
-    if params.responseData and params.responseData.resultImages and #params.responseData.resultImages > 0 then
+    if type(params.responseData) == "table" then
       local player = (pn == "P1") and PLAYER_1 or PLAYER_2
-      downloadResultImages(params.responseData.resultImages, player, function(paths)
+      resultPages(params.responseData, player, function(paths, imageError)
+        if imageError and errLabel then errLabel:settext(imageError) end
         self.pendingResultImages[pn] = paths
         self.pendingResultResponses[pn] = nil
         tryShowResultDialogs(self)
@@ -2461,10 +2664,7 @@ moduleRegistration["ScreenEvaluationNonstop"] = Def.ActorFrame {
     -- handling from reacting while we're up, so MenuLeft/MenuRight can't silently cycle the
     -- panes behind our dialog. Everything below (redirection + our own callback) works
     -- correctly with or without this.
-    local evalCommon = findEvalCommon(top)
-    if evalCommon then
-      evalCommon:queuecommand("DirectInputToACResultDialog")
-    end
+    setResultDialogInput(top, true)
 
     for player in ivalues(PlayerNumber) do
       SCREENMAN:set_input_redirected(player, true)
@@ -2550,10 +2750,7 @@ moduleRegistration["ScreenEvaluationNonstop"] = Def.ActorFrame {
 
     -- Restore the opportunistic theme-specific enhancement's state too, if present (see
     -- DirectInputToACResultDialogCommand above).
-    local evalCommon = findEvalCommon(top)
-    if evalCommon then
-      evalCommon:queuecommand("DirectInputFromACResultDialog")
-    end
+    setResultDialogInput(top, false)
   end,
 
   -- Clean up dialog state when leaving the screen
@@ -3443,4 +3640,7 @@ moduleRegistration["ScreenTitleMenu"] = Def.ActorFrame {
   }
 }
 
-return moduleRegistration, { ReadProfile=readApiKey, EligibleLogin=hasAnyEligibleQrLoginPlayer }
+return moduleRegistration, {
+  ReadProfile=readApiKey, EligibleLogin=hasAnyEligibleQrLoginPlayer,
+  RetryActor=createRetryActor, EventPages=eventPages
+}

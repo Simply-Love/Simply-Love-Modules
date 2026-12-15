@@ -4,7 +4,7 @@ module.ModuleInfo = {
 	Description = "ArrowCloud is an alternative score tracking service providing score submissions, QR login, & leaderboards",
 	Author = "Arrow Cloud contributors",
 	Version = "1.0.0",
-	RequiredHosts = { "api.arrowcloud.dance" },
+	RequiredHosts = { "api.arrowcloud.dance", "assets.arrowcloud.dance" },
 	Requirements = { Game = "ITGmania" }
 }
 
@@ -15,11 +15,28 @@ if FILEMAN:DoesFileExist(path:gsub("ArrowCloud/$", "ArrowCloud.lua")) then
 end
 local registrations, submission = assert(loadfile(path .. "Submission.lua"))()
 local context = {
-	Path=path, ReadProfile=submission.ReadProfile, Requests={}, Cache={},
+	Path=path, ReadProfile=submission.ReadProfile, EventPages=submission.EventPages, Requests={}, Cache={},
 	SettingsPath="Save/ArrowCloudModule.ini", Keys={}
 }
-local settings = IniFile.ReadFile(context.SettingsPath) or {}
-context.HideGrooveStats = settings.ArrowCloud and settings.ArrowCloud.HideGrooveStats == "1" or false
+local themePreferences = SL_CustomPrefs and type(SL_CustomPrefs.Get) == "function" and SL_CustomPrefs.Get() or {}
+function context.ThemePreference(name, fallback)
+	if themePreferences[name] then return ThemePrefs.Get(name) end
+	return fallback
+end
+context.Font = context.ThemePreference("ThemeFont", "Common") .. " Normal"
+local settings = FILEMAN:DoesFileExist(context.SettingsPath) and IniFile.ReadFile(context.SettingsPath) or {}
+context.ShowResultDialogs = not settings.ArrowCloud or settings.ArrowCloud.ShowResultDialogs ~= "0"
+function context.SaveSettings()
+	IniFile.WriteFile(context.SettingsPath, {ArrowCloud={
+		HideGrooveStats=context.HideGrooveStats and "1" or "0",
+		ShowResultDialogs=context.ShowResultDialogs and "1" or "0"
+	}})
+end
+if settings.ArrowCloud and settings.ArrowCloud.HideGrooveStats ~= nil then
+	context.HideGrooveStats = settings.ArrowCloud.HideGrooveStats == "1"
+else
+	context.HideGrooveStats = context.ThemePreference("HideGrooveStats", false)
+end
 
 function context.RefreshProfiles()
 	SL.ArrowCloud = SL.ArrowCloud or {}
@@ -53,6 +70,16 @@ function context.Redirect(redirected)
 	for _, player in ipairs(PlayerNumber) do SCREENMAN:set_input_redirected(player, redirected) end
 end
 
+function context.ChartReady(player)
+	local pn = ToEnumShortString(player)
+	local steps = GAMESTATE:GetCurrentSteps(player)
+	local streams = SL[pn] and SL[pn].Streams
+	return steps and streams and streams.Filename == steps:GetFilename() and
+		streams.StepsType == ToEnumShortString(steps:GetStepsType()):gsub("_", "-"):lower() and
+		streams.Difficulty == ToEnumShortString(steps:GetDifficulty()) and
+		streams.Description == steps:GetDescription()
+end
+
 function context.RequestBoards(screen, player, limit, callback)
 	local pn = ToEnumShortString(player)
 	local profile = context.ReadProfile(player)
@@ -72,7 +99,7 @@ function context.RequestBoards(screen, player, limit, callback)
 		connectTimeout=6, transferTimeout=10,
 		onResponse=function(response)
 			context.Requests[request] = nil
-			if SCREENMAN:GetTopScreen() ~= screen then return end
+			if SCREENMAN:GetTopScreen() ~= screen or not GAMESTATE:IsHumanPlayer(player) then return end
 			if GAMESTATE:GetCurrentSong() ~= song or GAMESTATE:GetCurrentSteps(player) ~= steps or
 				context.ReadProfile(player).apiKey ~= profile.apiKey then return end
 			local currentHash = SL[pn] and SL[pn].Streams and SL[pn].Streams.Hash
@@ -86,7 +113,7 @@ function context.RequestBoards(screen, player, limit, callback)
 			if not ok or type(body) ~= "table" or type(body.leaderboards) ~= "table" then callback(nil, "Failed to Load"); return end
 			local boards = {}
 			for _, board in ipairs(body.leaderboards) do
-				if type(board) == "table" and type(board.type) == "string" and type(board.scores) == "table" then
+				if type(board) == "table" and (board.type == "ITG" or board.type == "EX" or board.type == "HardEX") and type(board.scores) == "table" then
 					boards[#boards+1] = board
 				end
 			end
@@ -95,6 +122,7 @@ function context.RequestBoards(screen, player, limit, callback)
 		end
 	}
 	context.Requests[request] = true
+	return request
 end
 
 function context.CancelRequests()
@@ -116,8 +144,11 @@ end
 -- Module actors live on ScreenSystemLayer. Clean up their screen-specific
 -- state explicitly when the target screen changes, including stacked screens.
 for name, actor in pairs(registrations) do
+	if name == "ScreenEvaluationStage" or name == "ScreenEvaluationNonstop" then
+		actor[#actor+1] = submission.RetryActor()
+	end
 	local target = name
-	local enter, leave = actor.ModuleCommand, actor.OffCommand
+	local enter = actor.ModuleCommand
 	local ownerChanged = actor.ScreenChangedMessageCommand
 	actor.ModuleCommand = function(self)
 		self.ownerScreen = SCREENMAN:GetTopScreen()
@@ -128,7 +159,7 @@ for name, actor in pairs(registrations) do
 	actor.ScreenChangedMessageCommand = function(self)
 		if ownerChanged then ownerChanged(self) end
 		if self.ownerScreen and SCREENMAN:GetTopScreen() ~= self.ownerScreen then
-			if leave then leave(self) end
+			self:playcommand("Off")
 			self.ownerScreen = nil
 			self:stoptweening()
 		end
@@ -137,6 +168,21 @@ for name, actor in pairs(registrations) do
 end
 
 module.ScreenGameplay = Def.Actor{ ModuleCommand=InstallUI }
+
+-- Evaluation's pane loader owns positioning and left/right navigation.
+module.ScreenEvaluationStage.EvaluationPanesMessageCommand=function(self, params)
+	if SL.Global.GameMode == "Casual" or GAMESTATE:IsCourseMode() then return end
+	for _, definition in ipairs(params.Panes) do
+		if definition.Name == "ArrowCloudScores" then return end
+	end
+	context.RefreshProfiles()
+	params.Panes[#params.Panes+1] = {
+		Name="ArrowCloudScores",
+		Load=function(args)
+			return LoadActor(path .. "Board.lua", {Player=args[1], Evaluation=true})
+		end
+	}
+end
 
 -- Group the actions using Simply Love's sort-menu extension tables.
 local login = module.ScreenSelectMusic
@@ -154,16 +200,21 @@ login.InstallSortMenuHookCommand = function(self)
 			table.remove(menu.wheel_options, i)
 		end
 	end
-	menu.custom_functions["Arrow Cloud Leaderboards"] = function()
+	menu.custom_functions["Leaderboards"] = function()
 		screen:GetChild("Overlay"):playcommand("DirectInputToEngine")
 		local ui = context.GetActor(screen, "ArrowCloudUI")
 		if ui then ui:queuecommand("OpenLeaderboard") end
 	end
 	menu.custom_functions["Toggle GrooveStats"] = function()
 		context.HideGrooveStats = not context.HideGrooveStats
-		IniFile.WriteFile(context.SettingsPath, {ArrowCloud={HideGrooveStats=context.HideGrooveStats and "1" or "0"}})
+		context.SaveSettings()
 		screen:GetChild("Overlay"):playcommand("DirectInputToEngine")
 		MESSAGEMAN:Broadcast("ArrowCloudSettingsChanged")
+	end
+	menu.custom_functions["Toggle Result Dialogs"] = function()
+		context.ShowResultDialogs = not context.ShowResultDialogs
+		context.SaveSettings()
+		screen:GetChild("Overlay"):playcommand("DirectInputToEngine")
 	end
 	if not menu.arrowCloudUIInstalled then
 		menu.arrowCloudUIInstalled = true
@@ -171,8 +222,9 @@ login.InstallSortMenuHookCommand = function(self)
 			{"", "CategoryArrowCloud"},
 			{
 				{{"ArrowCloud", "Login / Re-link"}, submission.EligibleLogin},
-				{{"ArrowCloud", "Arrow Cloud Leaderboards"}, function() return GAMESTATE:GetCurrentSong() ~= nil end},
-				{{"ArrowCloud", "Toggle GrooveStats"}}
+				{{"ArrowCloud", "Leaderboards"}, function() return GAMESTATE:GetCurrentSong() ~= nil end},
+				{{"ArrowCloud", "Toggle GrooveStats"}},
+				{{"ArrowCloud", "Toggle Result Dialogs"}}
 			}
 		}
 	end

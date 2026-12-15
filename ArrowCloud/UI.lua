@@ -6,26 +6,40 @@ local modalOpen = false
 local attached = {}
 
 local function Close(self)
+	local wasOpen = modalOpen
 	modalOpen = false
 	self:GetChild("Leaderboard"):visible(false):playcommand("Off")
 	if callback then screen:RemoveInputCallback(callback); callback=nil end
-	if SCREENMAN:GetTopScreen() == screen then context.Redirect(false) end
+	if wasOpen and SCREENMAN:GetTopScreen() == screen then context.Redirect(false) end
 end
 
-local function AttachGameplay(self)
-	for _, player in ipairs(GAMESTATE:GetHumanPlayers()) do
+local function AttachScoreboxes(self)
+	if not gameplay and (GAMESTATE:IsCourseMode() or context.ThemePreference("MusicWheelGS", "Scorebox") ~= "Scorebox") then return end
+	for _, player in ipairs(gameplay and GAMESTATE:GetHumanPlayers() or PlayerNumber) do
 		local pn = ToEnumShortString(player)
-		local original, parent = context.FindActor(context.GetActor(screen, "Underlay"), "ScoreBox" .. pn)
-		if not parent then
+		local original, parent
+		if gameplay then
+			original, parent = context.FindActor(context.GetActor(screen, "Underlay"), "ScoreBox" .. pn)
+		end
+		if gameplay and not parent then
 			local pane = context.FindActor(context.GetActor(screen, "Underlay"), "StepStatsPane" .. pn)
 			parent = context.GetActor(pane, "BannerAndData")
+		elseif not gameplay then
+			local overlay = context.GetActor(screen, "Overlay")
+			-- Keep the boxes below the sort menu and other theme overlays.
+			parent = context.GetActor(overlay, "PerPlayer") or context.GetActor(overlay, "PaneDisplayMaster")
+			original = context.GetActor(parent, "ScoreBox" .. pn)
 		end
 		if parent and not context.GetActor(parent, pn .. "ArrowCloudScorebox") then
-			context.Attachment = { Player=player, Original=original }
-			parent:AddChildFromPath(context.Path .. "GameplayBox.lua")
+			context.Attachment = { Player=player, Original=original, Gameplay=gameplay }
+			parent:AddChildFromPath(context.Path .. "Scorebox.lua")
 			context.Attachment = nil
 			local box = context.GetActor(parent, pn .. "ArrowCloudScorebox")
 			if box then
+				if original then
+					original:playcommand("Off")
+					parent:RemoveChild("ScoreBox" .. pn)
+				end
 				attached[#attached+1] = box
 				box:playcommand("On")
 			end
@@ -37,11 +51,7 @@ local af = Def.ActorFrame{
 	Name="ArrowCloudUI",
 	InitCommand=function(self) self:draworder(110) end,
 	ActivateCommand=function(self)
-		if gameplay then
-			AttachGameplay(self)
-		else
-			self:GetChild("Scoreboxes"):playcommand("On")
-		end
+		AttachScoreboxes(self)
 	end,
 	OpenLeaderboardCommand=function(self)
 		-- Let the sort menu finish restoring its own input first.
@@ -50,6 +60,7 @@ local af = Def.ActorFrame{
 	ShowLeaderboardCommand=function(self)
 		if modalOpen or SCREENMAN:GetTopScreen() ~= screen then return end
 		modalOpen = true
+		SOUND:StopMusic()
 		context.Redirect(true)
 		self:GetChild("Leaderboard"):visible(true):playcommand("On")
 		callback = function(event)
@@ -77,49 +88,22 @@ local af = Def.ActorFrame{
 	OffCommand=function(self)
 		self:stoptweening()
 		Close(self)
+		for _, box in ipairs(attached) do box:playcommand("Off") end
 		context.CancelRequests()
 	end
 }
-
-local scoreboxes = Def.ActorFrame{Name="Scoreboxes"}
-if not gameplay then
-	for _, player in ipairs(PlayerNumber) do
-		local box = LoadActor(context.Path .. "Board.lua", {Player=player, Compact=true})
-		local init = box.InitCommand
-		box.InitCommand=function(self)
-			init(self)
-			if GAMESTATE:GetNumSidesJoined() == 1 then
-				self:xy(_screen.cx+80, _screen.cy+153)
-			else
-				self:zoom(0.65):xy(player == PLAYER_1 and _screen.cx-65 or _screen.w-57, _screen.cy+171)
-			end
-		end
-		scoreboxes[#scoreboxes+1] = box
-	end
-end
-af[#af+1] = scoreboxes
 
 local leaderboard = Def.ActorFrame{
 	Name="Leaderboard",
 	InitCommand=function(self) self:visible(false) end,
 	Def.Quad{ InitCommand=function(self) self:FullScreen():diffuse(0,0,0,0.875) end },
 	Def.BitmapText{
-		Font="Common Normal", Text="ARROW CLOUD LEADERBOARDS",
-		InitCommand=function(self) self:xy(_screen.cx, 38):zoom(0.9):maxwidth((_screen.w-32)/0.9):maxheight(30/0.9) end
-	},
-	Def.BitmapText{
-		Font="Common Normal", Text="Left / Right: ITG, EX, HardEX     Start / Select / Back: Close",
-		InitCommand=function(self) self:xy(_screen.cx, _screen.h-30):zoom(0.65):maxwidth((_screen.w-32)/0.65) end
+		Font=context.Font, Text=THEME:GetString("Common", "PopupDismissText"),
+		InitCommand=function(self) self:xy(_screen.cx, _screen.h-50):zoom(1.1):maxwidth((_screen.w-32)/1.1) end
 	}
 }
 for _, player in ipairs(PlayerNumber) do
 	local box = LoadActor(context.Path .. "Board.lua", {Player=player, Compact=false})
-	local init = box.InitCommand
-	box.InitCommand=function(self)
-		init(self)
-		self:xy(GAMESTATE:GetNumSidesJoined() == 1 and _screen.cx or
-			(_screen.cx+(player == PLAYER_1 and -1 or 1)*(_screen.w/4)), _screen.cy)
-	end
 	leaderboard[#leaderboard+1] = box
 end
 af[#af+1] = leaderboard
