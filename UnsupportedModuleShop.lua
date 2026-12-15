@@ -5,6 +5,7 @@ t.ModuleInfo = {
 	Description = "Adds unvetted modules to the module browser. These modules are unsupported; install them at your own risk.",
 	Author = "Crash Cringle",
 	Version = "1.0.0",
+	-- I'll change the host later for the module stuff when everything's up. Just for sake of POC it's using this.
 	RequiredHosts = { "api.github.com" },
 	Requirements = { Game = "ITGmania" },
 }
