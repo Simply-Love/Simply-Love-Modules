@@ -463,6 +463,7 @@ t.ModuleInfo = {
 	Description = "Displays Twitch chat in-game. Configure the channel in TwitchChat.lua before use.",
 	Author = "Martin Natano",
 	Version = "1.0.0",
+	Updated = "2026-12-13",
 	RequiredHosts = { "irc-ws.chat.twitch.tv" },
 	Requirements = { Game = "ITGmania" }
 }

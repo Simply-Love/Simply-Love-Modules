@@ -884,6 +884,7 @@ t.ModuleInfo = {
     Description = "Generates Stamina RPG playlists and adds configurable alphabetical, BPM, difficulty, and duration sorts to the song-selection menu.",
     Author = "Crash Cringle",
     Version = "1.0.0",
+    Updated = "2026-12-14",
     Requirements = { Game = "ITGmania" }
 }
 

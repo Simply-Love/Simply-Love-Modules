@@ -4,6 +4,7 @@ module.ModuleInfo = {
 	Description = "ArrowCloud is an alternative score tracking service providing score submissions, QR login, & leaderboards",
 	Author = "Arrow Cloud contributors",
 	Version = "1.0.0",
+	Updated = "2026-12-15",
 	RequiredHosts = { "api.arrowcloud.dance", "assets.arrowcloud.dance" },
 	Requirements = { Game = "ITGmania" }
 }

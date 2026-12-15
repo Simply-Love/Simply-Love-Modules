@@ -19,7 +19,8 @@ t.ModuleInfo = {
     Name = "Write Song Info",
     Description = "Writes information about the current song to Save/SongInfo.txt for use in OBS.",
     Author = "Vincent Nguyen",
-    Version = "1.0.0"
+    Version = "1.0.0",
+    Updated = "2026-12-13",
 }
 
 t["ScreenGameplay"] = Def.Actor {

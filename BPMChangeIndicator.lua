@@ -3,7 +3,8 @@ t.ModuleInfo = {
     Name = "BPM Change Indicator",
     Description = "Shows the current BPM during gameplay, including changes in the song's timing.",
     Author = "sukibaby",
-    Version = "1.0.0"
+    Version = "1.0.0",
+    Updated = "2026-12-14",
 }
 
 local function round(x)
