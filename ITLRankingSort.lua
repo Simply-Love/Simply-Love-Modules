@@ -131,6 +131,13 @@ end
 
 
 local t = {}
+t.ModuleInfo = {
+    Name = "ITL Ranking Sort",
+    Description = "Creates ITL Online playlists sorted by locally recorded ranking points.",
+    Author = "Crash Cringle",
+    Version = "1.0.0",
+    Updated = "2026-12-13",
+}
 
 t["ScreenSelectMusic"] = Def.ActorFrame {
     ModuleCommand=function(self)

@@ -17,6 +17,13 @@
 -- ============================================================================
 
 local module = {}
+module.ModuleInfo = {
+	Name = "Pacemaker Color",
+	Description = "Colors the pacemaker to distinguish whether you are ahead or behind. Requires Simply Love 5.9.0 or newer.",
+	Author = "Kuro (pogof)",
+	Version = "1.0.0",
+	Updated = "2026-12-13",
+}
 
 local AHEAD_COLOR = color("#00ff00") -- Default: GREEN #00ff00
 local BEHIND_COLOR = color("#ff0000") -- Default: RED #ff0000
